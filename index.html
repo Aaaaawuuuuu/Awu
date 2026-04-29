@@ -1,0 +1,1384 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>瑜伽挑战 — AI姿态识别</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0b0e14;--surface:#141720;--surface2:#1c2030;
+  --border:#252a3a;--cyan:#7ec8e3;--cyan2:#4aaec8;
+  --gold:#f0c040;--green:#2ecc71;--red:#e74c3c;
+  --text:#e0e0e0;--sub:#888;
+}
+html,body{height:100%;overflow-x:hidden}
+body{background:var(--bg);color:var(--text);font-family:'Segoe UI',Arial,sans-serif;display:flex;flex-direction:column;align-items:center}
+
+/* ═══ HEADER ═══ */
+header{
+  width:100%;padding:12px 28px;background:var(--surface);
+  display:flex;align-items:center;justify-content:space-between;
+  border-bottom:1px solid var(--border);position:sticky;top:0;z-index:50;
+}
+.logo{font-size:1.2rem;color:var(--cyan);letter-spacing:2px;font-weight:700}
+.hud{display:flex;gap:20px}
+.hud-box{display:flex;flex-direction:column;align-items:center;gap:2px}
+.hud-label{font-size:.65rem;color:var(--sub);text-transform:uppercase;letter-spacing:1px}
+.hud-val{font-size:1.25rem;font-weight:bold;color:#fff}
+.lives{display:flex;gap:5px;margin-top:2px}
+.life-heart{font-size:1.1rem;transition:opacity .3s}
+.life-heart.dead{opacity:.2;filter:grayscale(1)}
+
+/* ═══ MAIN LAYOUT ═══ */
+#main{
+  display:flex;gap:20px;padding:20px 24px;
+  width:100%;max-width:1280px;
+  justify-content:center;align-items:flex-start;
+}
+
+/* ═══ LEFT: CAMERA ═══ */
+#cam-col{display:flex;flex-direction:column;align-items:center;gap:10px;min-width:500px}
+.panel-title{font-size:.78rem;color:var(--cyan);text-transform:uppercase;letter-spacing:1.5px;font-weight:600}
+#cam-wrap{
+  position:relative;width:500px;height:375px;
+  border-radius:14px;overflow:hidden;
+  border:2px solid var(--border);background:#000;
+}
+#input-video{position:absolute;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#output-canvas{position:absolute;width:100%;height:100%;top:0;left:0}
+
+/* skeleton overlay quality indicator */
+#detect-badge{
+  position:absolute;top:10px;left:10px;
+  background:rgba(0,0,0,.6);border-radius:6px;padding:4px 10px;
+  font-size:.72rem;color:var(--cyan);border:1px solid rgba(126,200,227,.3);
+}
+
+#pose-info{
+  width:500px;padding:12px 16px;
+  background:var(--surface);border-radius:10px;border:1px solid var(--border);
+}
+.pose-info-row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+#pose-state-txt{font-size:.95rem;font-weight:600;color:#fff}
+#match-pct-txt{font-size:.82rem;color:var(--gold)}
+#match-bar-wrap{height:6px;background:var(--border);border-radius:6px;overflow:hidden}
+#match-bar-fill{height:100%;width:0%;background:linear-gradient(90deg,var(--cyan2),var(--gold));border-radius:6px;transition:width .2s}
+
+/* joint angle mini display */
+#joint-angles{
+  width:500px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;
+}
+.ja-chip{
+  background:var(--surface2);border:1px solid var(--border);border-radius:8px;
+  padding:5px 8px;text-align:center;font-size:.7rem;
+}
+.ja-name{color:var(--sub);display:block;margin-bottom:2px}
+.ja-val{color:var(--cyan);font-weight:bold;font-size:.85rem}
+
+/* ═══ RIGHT: YOGA PANEL ═══ */
+#yoga-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:12px;max-width:580px}
+
+#pose-num-label{font-size:.75rem;color:var(--sub);text-transform:uppercase;letter-spacing:1px}
+.prog-dots{display:flex;gap:6px;margin-top:4px}
+.prog-dot{width:10px;height:10px;border-radius:50%;border:2px solid var(--border);transition:all .3s}
+.prog-dot.done{background:var(--green);border-color:var(--green)}
+.prog-dot.current{background:var(--cyan);border-color:var(--cyan);box-shadow:0 0 6px var(--cyan)}
+.prog-dot.locked{background:transparent}
+
+/* diagram area */
+#diagram-area{
+  width:100%;background:var(--surface);border:2px solid var(--border);
+  border-radius:16px;position:relative;overflow:hidden;
+}
+#yoga-canvas{display:block;width:100%}
+#pose-name-badge{
+  position:absolute;bottom:0;left:0;right:0;
+  padding:10px 16px;background:linear-gradient(transparent,rgba(11,14,20,.9));
+  text-align:center;
+}
+#pose-name-txt{font-size:1.1rem;font-weight:700;color:var(--cyan)}
+#pose-name-en{font-size:.78rem;color:var(--sub);margin-top:2px}
+
+/* requirement chips */
+#req-list{
+  width:100%;background:var(--surface);border:1px solid var(--border);
+  border-radius:10px;padding:10px 14px;
+}
+#req-title{font-size:.7rem;color:var(--sub);margin-bottom:8px;text-transform:uppercase;letter-spacing:1px}
+#req-items{display:flex;flex-wrap:wrap;gap:6px}
+.req-chip{
+  padding:4px 10px;border-radius:20px;font-size:.72rem;border:1px solid var(--border);
+  background:var(--surface2);color:var(--sub);transition:all .3s;
+}
+.req-chip.met{border-color:var(--green);color:var(--green);background:rgba(46,204,113,.08)}
+.req-chip.unmet{border-color:var(--red);color:var(--red);background:rgba(231,76,60,.08)}
+
+#hint-box{
+  width:100%;background:var(--surface2);border:1px solid var(--border);
+  border-radius:10px;padding:10px 16px;font-size:.82rem;color:var(--sub);
+  line-height:1.6;text-align:center;
+}
+#skip-btn{
+  width:100%;margin-top:6px;padding:9px 0;
+  background:transparent;border:1.5px solid var(--gold);
+  color:var(--gold);border-radius:10px;font-size:.85rem;
+  cursor:pointer;transition:background .2s,color .2s;
+}
+#skip-btn:hover{background:var(--gold);color:#1a1a2e;}
+#skip-btn:disabled{opacity:0.3;cursor:not-allowed;}
+
+/* ═══ FEEDBACK TOAST ═══ */
+#toast{
+  position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) scale(.8);
+  background:rgba(0,0,0,.82);border-radius:20px;padding:24px 44px;
+  text-align:center;z-index:300;pointer-events:none;opacity:0;
+  transition:opacity .25s,transform .25s;
+}
+#toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#toast-icon{font-size:3.5rem;line-height:1}
+#toast-msg{font-size:1.15rem;font-weight:600;color:#fff;margin-top:8px}
+#toast.t-correct{border:2px solid var(--green)}
+#toast.t-wrong{border:2px solid var(--red)}
+#toast.t-skip{border:2px solid var(--gold)}
+
+/* ═══ START SCREEN ═══ */
+#start-screen{
+  position:fixed;inset:0;background:var(--bg);z-index:200;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;
+}
+#start-screen h1{font-size:2.4rem;color:var(--cyan);letter-spacing:2px}
+#start-screen p{font-size:.92rem;color:var(--sub);max-width:480px;text-align:center;line-height:1.8}
+.start-cards{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;max-width:520px}
+.s-card{
+  background:var(--surface);border:1px solid var(--border);border-radius:12px;
+  padding:14px 18px;font-size:.82rem;color:var(--sub);width:150px;text-align:center;
+}
+.s-card .s-icon{font-size:1.8rem;display:block;margin-bottom:6px}
+.s-card strong{color:var(--text);display:block;margin-bottom:4px}
+#start-btn{
+  padding:14px 52px;font-size:1.1rem;background:var(--cyan);color:var(--bg);
+  border:none;border-radius:30px;cursor:pointer;font-weight:bold;transition:background .2s;
+}
+#start-btn:hover{background:var(--cyan2)}
+#start-btn:disabled{background:var(--border);color:var(--sub);cursor:not-allowed}
+.load-txt{font-size:.82rem;color:var(--sub)}
+
+/* ═══ RESULT SCREEN ═══ */
+#result-screen{
+  display:none;position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:200;
+  flex-direction:column;align-items:center;justify-content:center;gap:0;
+}
+#result-screen.show{display:flex}
+#result-card{
+  background:var(--surface);border:2px solid var(--cyan);border-radius:24px;
+  padding:44px 64px;text-align:center;display:flex;flex-direction:column;gap:14px;
+  box-shadow:0 0 60px rgba(126,200,227,.18);max-width:480px;width:90%;
+}
+#result-card h2{font-size:1.4rem;color:var(--cyan)}
+#result-num{font-size:6rem;font-weight:900;color:#fff;line-height:1}
+#result-of{font-size:.95rem;color:var(--sub)}
+#result-grade{font-size:2.2rem;font-weight:bold}
+.grade-s{color:var(--gold)}
+.grade-a{color:var(--cyan)}
+.grade-b{color:#a0d8b3}
+.grade-c{color:var(--sub)}
+#result-quote{font-size:.92rem;color:#aaa;line-height:1.7;font-style:italic}
+#result-detail{font-size:.82rem;color:var(--sub)}
+.result-btns{display:flex;gap:12px;justify-content:center;margin-top:8px}
+.r-btn{
+  padding:12px 32px;font-size:.95rem;border:none;border-radius:24px;
+  cursor:pointer;font-weight:bold;transition:background .2s;
+}
+#restart-btn{background:var(--cyan);color:var(--bg)}
+#restart-btn:hover{background:var(--cyan2)}
+
+/* ═══ COUNTDOWN OVERLAY ═══ */
+#countdown-overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:250;
+  display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;
+}
+#countdown-overlay.show{display:flex}
+#countdown-num{font-size:8rem;font-weight:900;color:var(--cyan);line-height:1;
+  animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.7;transform:scale(.92)}}
+#countdown-label{font-size:1rem;color:var(--sub)}
+</style>
+</head>
+<body>
+
+<!-- ════ START SCREEN ════ -->
+<div id="start-screen">
+  <h1>🧘 瑜伽挑战</h1>
+  <p>AI实时追踪全身骨骼关节，完成10个递进瑜伽动作<br/>匹配示范图姿势即算通关，挑战你的柔韧与平衡！</p>
+  <div class="start-cards">
+    <div class="s-card"><span class="s-icon">🦴</span><strong>全身追踪</strong>16个核心关节精准识别</div>
+    <div class="s-card"><span class="s-icon">🏅</span><strong>10个动作</strong>站立为主轻松上手</div>
+    <div class="s-card"><span class="s-icon">💖</span><strong>2次复活</strong>失误可跳过继续挑战</div>
+    <div class="s-card"><span class="s-icon">🎯</span><strong>难度递增</strong>每关容错角度收紧</div>
+  </div>
+  <button id="start-btn" disabled>开始挑战</button>
+  <div class="load-txt" id="load-txt">正在加载 MediaPipe Pose...</div>
+</div>
+
+<!-- ════ HEADER ════ -->
+<header>
+  <div class="logo">🧘 瑜伽挑战</div>
+  <div class="hud">
+    <div class="hud-box">
+      <span class="hud-label">通关数</span>
+      <span class="hud-val" id="hud-count">0</span>
+    </div>
+    <div class="hud-box">
+      <span class="hud-label">当前动作</span>
+      <span class="hud-val" id="hud-pose"># 1</span>
+    </div>
+    <div class="hud-box">
+      <span class="hud-label">复活次数</span>
+      <div class="lives">
+        <span class="life-heart" id="life0">❤️</span>
+        <span class="life-heart" id="life1">❤️</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- ════ MAIN ════ -->
+<div id="main">
+
+  <!-- LEFT: Camera -->
+  <div id="cam-col">
+    <div class="panel-title">📷 实时姿态识别</div>
+    <div id="cam-wrap">
+      <video id="input-video" autoplay playsinline muted></video>
+      <canvas id="output-canvas"></canvas>
+      <div id="detect-badge">● 检测中</div>
+    </div>
+    <div id="pose-info">
+      <div class="pose-info-row">
+        <span id="pose-state-txt">等待检测...</span>
+        <span id="match-pct-txt">匹配度 —</span>
+      </div>
+      <div id="match-bar-wrap"><div id="match-bar-fill"></div></div>
+    </div>
+    <div id="joint-angles">
+      <div class="ja-chip"><span class="ja-name">左膝角</span><span class="ja-val" id="ja-lknee">—</span></div>
+      <div class="ja-chip"><span class="ja-name">右膝角</span><span class="ja-val" id="ja-rknee">—</span></div>
+      <div class="ja-chip"><span class="ja-name">左髋角</span><span class="ja-val" id="ja-lhip">—</span></div>
+      <div class="ja-chip"><span class="ja-name">右髋角</span><span class="ja-val" id="ja-rhip">—</span></div>
+      <div class="ja-chip"><span class="ja-name">左肘角</span><span class="ja-val" id="ja-lelbow">—</span></div>
+      <div class="ja-chip"><span class="ja-name">右肘角</span><span class="ja-val" id="ja-relbow">—</span></div>
+      <div class="ja-chip"><span class="ja-name">左肩角</span><span class="ja-val" id="ja-lshoulder">—</span></div>
+      <div class="ja-chip"><span class="ja-name">右肩角</span><span class="ja-val" id="ja-rshoulder">—</span></div>
+    </div>
+  </div>
+
+  <!-- RIGHT: Yoga diagram -->
+  <div id="yoga-col">
+    <div id="pose-num-label">
+      动作进度
+      <div class="prog-dots" id="prog-dots"></div>
+    </div>
+    <div id="diagram-area">
+      <canvas id="yoga-canvas" width="560" height="400"></canvas>
+      <div id="pose-name-badge">
+        <div id="pose-name-txt">山式站立</div>
+        <div id="pose-name-en">Mountain Pose</div>
+      </div>
+    </div>
+    <div id="req-list">
+      <div id="req-title">📐 动作要求（实时反馈）</div>
+      <div id="req-items"></div>
+    </div>
+    <div id="hint-box" id="hint-txt">站在摄像头前方，确保全身可见，侧面或正面均可</div>
+    <button id="skip-btn" onclick="if(gs.active&&gs.lives>0) skipPose();" style="display:none;">⏭ 跳过本动作（消耗1次复活）</button>
+  </div>
+</div>
+
+<!-- ════ TOAST ════ -->
+<div id="toast">
+  <div id="toast-icon">✓</div>
+  <div id="toast-msg">动作完成！</div>
+</div>
+
+<!-- ════ COUNTDOWN ════ -->
+<div id="countdown-overlay">
+  <div id="countdown-num">3</div>
+  <div id="countdown-label">准备下一个动作...</div>
+</div>
+
+<!-- ════ RESULT SCREEN ════ -->
+<div id="result-screen">
+  <div id="result-card">
+    <h2>挑战结束 🎉</h2>
+    <div id="result-num">0</div>
+    <div id="result-of">/ 10 个动作完成</div>
+    <div id="result-grade">—</div>
+    <div id="result-quote">—</div>
+    <div id="result-detail">—</div>
+    <div class="result-btns">
+      <button class="r-btn" id="restart-btn">再次挑战</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════ MediaPipe CDN ════ -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+
+<script>
+// ══════════════════════════════════════════════════════
+//  YOGA POSES DEFINITION
+//  每个动作定义：名称、英文、提示、检测函数、示意图绘制函数
+//  检测函数接收 joints 对象（含所有关节角度+坐标），返回 {met:bool,checks:[{name,met,desc}], score:0~1}
+//  tolerance: 0 = base, 随难度递增将增加严格度（减小 tolerance 值）
+// ══════════════════════════════════════════════════════
+
+// Landmark indices (MediaPipe Pose)
+const LM = {
+  NOSE:0, L_EYE:2, R_EYE:5,
+  L_SHOULDER:11, R_SHOULDER:12,
+  L_ELBOW:13,    R_ELBOW:14,
+  L_WRIST:15,    R_WRIST:16,
+  L_HIP:23,      R_HIP:24,
+  L_KNEE:25,     R_KNEE:26,
+  L_ANKLE:27,    R_ANKLE:28,
+  L_HEEL:29,     R_HEEL:30,
+  L_FOOT:31,     R_FOOT:32,
+};
+
+// ── Angle helper ──
+function ang(A, B, C) {
+  // Angle at B between rays B→A and B→C, result in degrees
+  const ax=A.x-B.x, ay=A.y-B.y;
+  const cx=C.x-B.x, cy=C.y-B.y;
+  const dot=ax*cx+ay*cy;
+  const mag=Math.sqrt((ax*ax+ay*ay)*(cx*cx+cy*cy));
+  if(mag===0) return 180;
+  return Math.acos(Math.max(-1,Math.min(1,dot/mag)))*180/Math.PI;
+}
+
+// Euclidean distance (normalized coords)
+function dist(A,B){return Math.sqrt((A.x-B.x)**2+(A.y-B.y)**2)}
+
+// Vertical angle of segment A→B from horizontal (degrees, 0=horizontal, 90=vertical)
+function vertAngle(A,B){
+  const dx=B.x-A.x, dy=B.y-A.y; // positive y = down in MP coords
+  return Math.abs(Math.atan2(Math.abs(dx),Math.abs(dy))*180/Math.PI);
+}
+
+// Body height estimate (shoulder-ankle vertical span)
+function bodyH(j){ return Math.abs(j.lm[LM.L_SHOULDER].y - j.lm[LM.L_ANKLE].y) || 0.5; }
+
+// Build joints object from landmarks array
+function buildJoints(lm) {
+  const j = { lm };
+  // Knee angles
+  j.lKnee    = ang(lm[LM.L_HIP],   lm[LM.L_KNEE],   lm[LM.L_ANKLE]);
+  j.rKnee    = ang(lm[LM.R_HIP],   lm[LM.R_KNEE],   lm[LM.R_ANKLE]);
+  // Hip angles (hip–knee–ankle plane)
+  j.lHip     = ang(lm[LM.L_SHOULDER],lm[LM.L_HIP],  lm[LM.L_KNEE]);
+  j.rHip     = ang(lm[LM.R_SHOULDER],lm[LM.R_HIP],  lm[LM.R_KNEE]);
+  // Elbow angles
+  j.lElbow   = ang(lm[LM.L_SHOULDER],lm[LM.L_ELBOW],lm[LM.L_WRIST]);
+  j.rElbow   = ang(lm[LM.R_SHOULDER],lm[LM.R_ELBOW],lm[LM.R_WRIST]);
+  // Shoulder (torso-arm angle)
+  j.lShoulder= ang(lm[LM.L_HIP],    lm[LM.L_SHOULDER],lm[LM.L_ELBOW]);
+  j.rShoulder= ang(lm[LM.R_HIP],    lm[LM.R_SHOULDER],lm[LM.R_ELBOW]);
+  // Trunk lean: shoulder-hip-knee
+  j.lTrunk   = ang(lm[LM.L_SHOULDER],lm[LM.L_HIP],  lm[LM.L_KNEE]);
+  j.rTrunk   = ang(lm[LM.R_SHOULDER],lm[LM.R_HIP],  lm[LM.R_KNEE]);
+  // Shoulder width (relative)
+  j.shoulderW = dist(lm[LM.L_SHOULDER], lm[LM.R_SHOULDER]);
+  // Hip width
+  j.hipW      = dist(lm[LM.L_HIP], lm[LM.R_HIP]);
+  return j;
+}
+
+// Visibility check
+function goodVis(lm, indices, thresh=0.5) {
+  return indices.every(i => (lm[i]?.visibility ?? 0) > thresh);
+}
+
+// ── 10 Yoga Poses ──
+// tolerance: base angle slack in degrees, gets reduced per difficulty level
+const YOGA_POSES = [
+  // ① 山式站立 Mountain Pose
+  {
+    name:'山式站立', en:'Mountain Pose',
+    hint:'双脚并拢站立，双臂自然垂于身体两侧，脊背挺直，面向摄像头',
+    draw: drawMountain,
+    detect(j, tol) {
+      const t = tol;
+      // Both knees nearly straight
+      const lk = j.lKnee > 160-t && j.lKnee <= 185;
+      const rk = j.rKnee > 160-t && j.rKnee <= 185;
+      // Arms down: shoulder angle small
+      const la = j.lShoulder < 30+t;
+      const ra = j.rShoulder < 30+t;
+      // Torso upright: hip angle > 150
+      const trunk = j.lHip > 150-t || j.rHip > 150-t;
+      const checks = [
+        {name:'双腿伸直', met: lk&&rk, desc:`膝角≈${Math.round((j.lKnee+j.rKnee)/2)}°`},
+        {name:'双臂垂落', met: la&&ra, desc:`肩角≈${Math.round((j.lShoulder+j.rShoulder)/2)}°`},
+        {name:'躯干挺直', met: trunk, desc:''},
+      ];
+      const score = [lk&&rk, la&&ra, trunk].filter(Boolean).length / 3;
+      return {met: score>=1, checks, score};
+    }
+  },
+  // ② 双臂侧平举 T-Pose
+  {
+    name:'双臂侧平举', en:'T-Pose',
+    hint:'站立，双臂向两侧水平展开，与肩同高，呈"T"字形，正面朝向摄像头',
+    draw: drawTPose,
+    detect(j, tol) {
+      const t = tol;
+      const lm = j.lm;
+      // Arms horizontal: wrists near shoulder height (y close)
+      const lWristShY = Math.abs(lm[LM.L_WRIST].y - lm[LM.L_SHOULDER].y);
+      const rWristShY = Math.abs(lm[LM.R_WRIST].y - lm[LM.R_SHOULDER].y);
+      const lArmHoriz = lWristShY < 0.08 + t*0.002;
+      const rArmHoriz = rWristShY < 0.08 + t*0.002;
+      // Arms spread wide: wrists far from body center
+      const cx = (lm[LM.L_HIP].x + lm[LM.R_HIP].x)/2;
+      const lSpread = Math.abs(lm[LM.L_WRIST].x - cx) > 0.25 - t*0.003;
+      const rSpread = Math.abs(lm[LM.R_WRIST].x - cx) > 0.25 - t*0.003;
+      // Legs straight
+      const legs = j.lKnee > 155-t || j.rKnee > 155-t;
+      const checks = [
+        {name:'左臂水平', met: lArmHoriz&&lSpread, desc:`腕肩高差≈${Math.round(lWristShY*100)}%`},
+        {name:'右臂水平', met: rArmHoriz&&rSpread, desc:`腕肩高差≈${Math.round(rWristShY*100)}%`},
+        {name:'站立挺直', met: legs, desc:'膝盖伸直'},
+      ];
+      const score = [lArmHoriz&&lSpread, rArmHoriz&&rSpread, legs].filter(Boolean).length/3;
+      return {met: score>=1, checks, score};
+    }
+  },
+  // ③ 前屈体前弯 Standing Forward Bend
+  {
+    name:'前屈体前弯', en:'Standing Forward Bend',
+    hint:'站立，身体向前弯曲，双手尽量靠近脚踝，双腿伸直，侧面朝向摄像头',
+    draw: drawForwardBend,
+    detect(j, tol) {
+      const t = tol;
+      const lm = j.lm;
+      // Torso bent forward: shoulders lower than hips (larger y in MP = lower in frame)
+      const shY  = (lm[LM.L_SHOULDER].y + lm[LM.R_SHOULDER].y)/2;
+      const hipY = (lm[LM.L_HIP].y + lm[LM.R_HIP].y)/2;
+      const bent = shY > hipY + 0.05 - t*0.002;
+      // Hands low: wrists close to ankle height
+      const lWristAnk = Math.abs(lm[LM.L_WRIST].y - lm[LM.L_ANKLE].y);
+      const rWristAnk = Math.abs(lm[LM.R_WRIST].y - lm[LM.R_ANKLE].y);
+      const handsLow = lWristAnk < 0.2+t*0.003 || rWristAnk < 0.2+t*0.003;
+      // Legs fairly straight
+      const legs = j.lKnee > 140-t || j.rKnee > 140-t;
+      const checks = [
+        {name:'身体前弯', met: bent, desc:'上身低于髋部'},
+        {name:'双手触低', met: handsLow, desc:'手腕靠近脚踝'},
+        {name:'腿部伸直', met: legs, desc:`膝角≈${Math.round((j.lKnee+j.rKnee)/2)}°`},
+      ];
+      const score=[bent,handsLow,legs].filter(Boolean).length/3;
+      return {met: score>=1, checks, score};
+    }
+  },
+  // ④ 三角式 Triangle Pose
+  {
+    name:'三角式', en:'Triangle Pose',
+    hint:'双脚分开，身体侧弯，一手触摸脚踝附近，另一手向上伸展，侧面朝向摄像头',
+    draw: drawTriangle,
+    detect(j, tol) {
+      const t = tol;
+      const lm = j.lm;
+      // Legs spread: feet far apart
+      const footDist = dist(lm[LM.L_ANKLE], lm[LM.R_ANKLE]);
+      const spread = footDist > 0.25 - t*0.003;
+      // At least one knee straight
+      const legs = j.lKnee > 155-t || j.rKnee > 155-t;
+      // Lateral bend: one hand close to ankle (y diff small)
+      const lHandAnkle = Math.abs(lm[LM.L_WRIST].y - lm[LM.L_ANKLE].y);
+      const rHandAnkle = Math.abs(lm[LM.R_WRIST].y - lm[LM.R_ANKLE].y);
+      const sideBend = lHandAnkle < 0.15+t*0.003 || rHandAnkle < 0.15+t*0.003;
+      // One arm up: wrist significantly above shoulder
+      const lUp = lm[LM.L_WRIST].y < lm[LM.L_SHOULDER].y - 0.05;
+      const rUp = lm[LM.R_WRIST].y < lm[LM.R_SHOULDER].y - 0.05;
+      const armUp = lUp || rUp;
+      const checks = [
+        {name:'双脚分开', met: spread, desc:`跨距≈${Math.round(footDist*100)}%`},
+        {name:'腿部伸直', met: legs, desc:`膝角≈${Math.round(Math.max(j.lKnee,j.rKnee))}°`},
+        {name:'侧弯触踝', met: sideBend, desc:'手腕靠近脚踝'},
+        {name:'一臂上举', met: armUp, desc:'手腕高于肩膀'},
+      ];
+      const score=[spread,legs,sideBend,armUp].filter(Boolean).length/4;
+      return {met: score>=0.75, checks, score};
+    }
+  },
+  // ⑤ 战士一式 Warrior I
+  {
+    name:'战士一式', en:'Warrior I',
+    hint:'前腿弯曲成90°，后腿伸直，双臂向上合掌，面向摄像头',
+    draw: drawWarrior1,
+    detect(j, tol) {
+      const t = tol;
+      const lm = j.lm;
+      const footDist = dist(lm[LM.L_ANKLE], lm[LM.R_ANKLE]);
+      const spread = footDist > 0.2;
+      // One knee bent ~90°, other straight
+      const oneBent = (j.lKnee < 110+t && j.lKnee > 70-t) || (j.rKnee < 110+t && j.rKnee > 70-t);
+      const oneStr  = j.lKnee > 155-t || j.rKnee > 155-t;
+      // Arms up: both wrists above shoulders
+      const lUp = lm[LM.L_WRIST].y < lm[LM.L_SHOULDER].y - 0.05;
+      const rUp = lm[LM.R_WRIST].y < lm[LM.R_SHOULDER].y - 0.05;
+      const armsUp = lUp || rUp;
+      const checks = [
+        {name:'前脚弓步', met: oneBent, desc:'膝盖弯曲约90°'},
+        {name:'后腿伸直', met: oneStr, desc:`膝角≈${Math.round(Math.max(j.lKnee,j.rKnee))}°`},
+        {name:'双臂上举', met: armsUp, desc:'手腕高于肩膀'},
+        {name:'双脚分开', met: spread, desc:'步幅足够'},
+      ];
+      const score=[oneBent,oneStr,armsUp,spread].filter(Boolean).length/4;
+      return {met: score>=0.75, checks, score};
+    }
+  },
+  // ⑥ 侧角伸展式 Extended Side Angle
+  {
+    name:'侧角伸展式', en:'Extended Side Angle',
+    hint:'前腿弯曲，侧身倾斜，下方手肘放在膝盖上，上方手臂过头伸展，侧面朝摄像头',
+    draw: drawSideAngle,
+    detect(j, tol) {
+      const t = tol;
+      const lm = j.lm;
+      const footDist = dist(lm[LM.L_ANKLE], lm[LM.R_ANKLE]);
+      const spread = footDist > 0.22;
+      const oneBent = (j.lKnee < 115+t) || (j.rKnee < 115+t);
+      // Side lean: trunk angle from vertical
+      const lTrunk = j.lHip; const rTrunk = j.rHip;
+      const sideLean = lTrunk < 150-t || rTrunk < 150-t;
+      // One arm up
+      const lUp = lm[LM.L_WRIST].y < lm[LM.L_SHOULDER].y;
+      const rUp = lm[LM.R_WRIST].y < lm[LM.R_SHOULDER].y;
+      const armUp = lUp || rUp;
+      const checks = [
+        {name:'前腿弯曲', met: oneBent, desc:'膝盖弯曲'},
+        {name:'躯干侧倾', met: sideLean, desc:'身体向侧弯'},
+        {name:'上臂延展', met: armUp, desc:'手臂过头'},
+        {name:'步幅足够', met: spread, desc:''},
+      ];
+      const score=[oneBent,sideLean,armUp,spread].filter(Boolean).length/4;
+      return {met: score>=0.75, checks, score};
+    }
+  },
+  // ⑦ 树式 Tree Pose
+  {
+    name:'树式平衡', en:'Tree Pose',
+    hint:'单腿站立，另一腿脚踩在站立腿大腿内侧，双手合十于胸前或上举',
+    draw: drawTree,
+    detect(j, tol) {
+      const t = tol;
+      const lm = j.lm;
+      // One knee straight (standing leg)
+      const oneStr = j.lKnee > 160-t || j.rKnee > 160-t;
+      // Other knee highly bent (raised leg) — hip angle small
+      const oneBentHip = j.lHip < 100+t || j.rHip < 100+t;
+      // One ankle elevated (Y much higher than the other)
+      const ankDiff = Math.abs(lm[LM.L_ANKLE].y - lm[LM.R_ANKLE].y);
+      const oneLeg = ankDiff > 0.12 - t*0.002;
+      // Hands together or up
+      const handDist = dist(lm[LM.L_WRIST], lm[LM.R_WRIST]);
+      const hands = handDist < 0.15+t*0.002;
+      const checks = [
+        {name:'单腿站立', met: oneStr, desc:'支撑腿伸直'},
+        {name:'另腿抬起', met: oneLeg, desc:`踝高差≈${Math.round(ankDiff*100)}%`},
+        {name:'腿部内收', met: oneBentHip, desc:'弯曲腿髋角小'},
+        {name:'双手合十', met: hands, desc:`手腕距≈${Math.round(handDist*100)}%`},
+      ];
+      const score=[oneStr,oneLeg,oneBentHip,hands].filter(Boolean).length/4;
+      return {met: score>=0.75, checks, score};
+    }
+  },
+  // ⑧ 深蹲 Squat
+  {
+    name:'深蹲', en:'Deep Squat',
+    hint:'双脚分开站立，屈膝下蹲至大腿平行地面，双臂向前平伸，正面朝向摄像头',
+    draw: drawSquat,
+    detect(j, tol) {
+      const t = tol;
+      const lm = j.lm;
+      // Both knees bent 80–120°
+      const lk = j.lKnee < 120+t && j.lKnee > 70-t;
+      const rk = j.rKnee < 120+t && j.rKnee > 70-t;
+      const kneesBent = lk || rk;
+      // Hips lower: hip y larger than standing
+      const hipY = (lm[LM.L_HIP].y+lm[LM.R_HIP].y)/2;
+      const ankY = (lm[LM.L_ANKLE].y+lm[LM.R_ANKLE].y)/2;
+      const hipLow = (ankY - hipY) < 0.28 + t*0.003; // hips closer to ankle level
+      // Feet apart
+      const footDist = dist(lm[LM.L_ANKLE], lm[LM.R_ANKLE]);
+      const spread = footDist > 0.18;
+      const checks = [
+        {name:'膝盖弯曲', met: kneesBent, desc:`膝角≈${Math.round((j.lKnee+j.rKnee)/2)}°`},
+        {name:'重心下沉', met: hipLow, desc:'髋部下移'},
+        {name:'双脚分开', met: spread, desc:`跨距≈${Math.round(footDist*100)}%`},
+      ];
+      const score=[kneesBent,hipLow,spread].filter(Boolean).length/3;
+      return {met: score>=1, checks, score};
+    }
+  },
+  // ⑨ 双手抱头 Hands Behind Head
+  {
+    name:'双手抱头', en:'Hands Behind Head',
+    hint:'站立，双手手肘弯曲，双手置于脑后，肘部向外展开，挺胸收腹，正面朝向摄像头',
+    draw: drawHandsBehindHead,
+    detect(j, tol) {
+      const t = tol;
+      const lm = j.lm;
+      // Elbows out wide: elbow x far from body center
+      const cx = (lm[LM.L_HIP].x + lm[LM.R_HIP].x)/2;
+      const lElbowSpread = Math.abs(lm[LM.L_ELBOW].x - cx) > 0.2 - t*0.002;
+      const rElbowSpread = Math.abs(lm[LM.R_ELBOW].x - cx) > 0.2 - t*0.002;
+      // Wrists near head: wrist y above shoulder y
+      const headY = lm[LM.NOSE].y;
+      const lWristUp = lm[LM.L_WRIST].y < lm[LM.L_SHOULDER].y + 0.05;
+      const rWristUp = lm[LM.R_WRIST].y < lm[LM.R_SHOULDER].y + 0.05;
+      // Elbow bent (not straight)
+      const lBent = j.lElbow < 120+t;
+      const rBent = j.rElbow < 120+t;
+      // Legs straight
+      const legs = j.lKnee > 155-t || j.rKnee > 155-t;
+      const checks = [
+        {name:'左肘展开', met: lElbowSpread&&lWristUp&&lBent, desc:'左肘向外'},
+        {name:'右肘展开', met: rElbowSpread&&rWristUp&&rBent, desc:'右肘向外'},
+        {name:'双手置脑后', met: lWristUp&&rWristUp, desc:'手腕不低于肩部'},
+        {name:'站立挺直', met: legs, desc:''},
+      ];
+      const score=[lElbowSpread&&lBent,rElbowSpread&&rBent,lWristUp&&rWristUp,legs].filter(Boolean).length/4;
+      return {met: score>=0.75, checks, score};
+    }
+  },
+  // ⑩ 双手头顶合掌 Overhead Prayer
+  {
+    name:'头顶合掌', en:'Overhead Prayer',
+    hint:'站立，双臂向上伸直，双手在头顶合拢靠近，呈"V"形或合掌，正面朝向摄像头',
+    draw: drawOverheadPrayer,
+    detect(j, tol) {
+      const t = tol;
+      const lm = j.lm;
+      // Both wrists well above head (above nose level)
+      const noseY = lm[LM.NOSE].y;
+      const lUp = lm[LM.L_WRIST].y < noseY - 0.05;
+      const rUp = lm[LM.R_WRIST].y < noseY - 0.05;
+      const armsUp = lUp && rUp;
+      // Arms extended (elbows fairly straight)
+      const lStr = j.lElbow > 130-t;
+      const rStr = j.rElbow > 130-t;
+      const armsStr = lStr || rStr;
+      // Wrists close together (hands meeting above head)
+      const wristDist = dist(lm[LM.L_WRIST], lm[LM.R_WRIST]);
+      const handsMeet = wristDist < 0.18+t*0.003;
+      // Legs straight
+      const legs = j.lKnee > 155-t || j.rKnee > 155-t;
+      const checks = [
+        {name:'双臂上举', met: armsUp, desc:'手腕高于头顶'},
+        {name:'手臂伸直', met: armsStr, desc:`肘角≈${Math.round((j.lElbow+j.rElbow)/2)}°`},
+        {name:'双手合拢', met: handsMeet, desc:`腕间距≈${Math.round(wristDist*100)}%`},
+        {name:'站立挺直', met: legs, desc:''},
+      ];
+      const score=[armsUp,armsStr,handsMeet,legs].filter(Boolean).length/4;
+      return {met: score>=0.75, checks, score};
+    }
+  },
+];
+
+// ══════════════════════════════════════════════════════
+//  DIAGRAM DRAWING FUNCTIONS
+//  Each draws on yogaCtx (560×400 canvas)
+// ══════════════════════════════════════════════════════
+
+const yogaCanvas = document.getElementById('yoga-canvas');
+const yogaCtx = yogaCanvas.getContext('2d');
+const YW = yogaCanvas.width, YH = yogaCanvas.height;
+
+function clearYoga() {
+  yogaCtx.clearRect(0,0,YW,YH);
+  yogaCtx.fillStyle='#141720';
+  yogaCtx.fillRect(0,0,YW,YH);
+  // Grid dots
+  yogaCtx.fillStyle='rgba(255,255,255,0.04)';
+  for(let x=20;x<YW;x+=30) for(let y=20;y<YH;y+=30){
+    yogaCtx.beginPath();yogaCtx.arc(x,y,1.5,0,Math.PI*2);yogaCtx.fill();
+  }
+  // Ground
+  yogaCtx.strokeStyle='rgba(126,200,227,0.2)';
+  yogaCtx.lineWidth=1.5;
+  yogaCtx.beginPath();yogaCtx.moveTo(40,YH-50);yogaCtx.lineTo(YW-40,YH-50);yogaCtx.stroke();
+}
+
+function stickFigure(ctx, joints, color='#7ec8e3', headColor='#7ec8e3', glowColor='#7ec8e3') {
+  // joints: {head, lSh, rSh, lElbow, rElbow, lWrist, rWrist, hip, lKnee, rKnee, lAnk, rAnk}
+  ctx.save();
+  ctx.shadowColor=glowColor;ctx.shadowBlur=10;
+  ctx.strokeStyle=color;ctx.lineWidth=5;ctx.lineCap='round';
+  // Spine
+  line(ctx, joints.head, joints.hip);
+  // Arms
+  line(ctx,joints.lSh,joints.lElbow);line(ctx,joints.lElbow,joints.lWrist);
+  line(ctx,joints.rSh,joints.rElbow);line(ctx,joints.rElbow,joints.rWrist);
+  // Legs
+  line(ctx,joints.hip,joints.lKnee);line(ctx,joints.lKnee,joints.lAnk);
+  line(ctx,joints.hip,joints.rKnee);line(ctx,joints.rKnee,joints.rAnk);
+  // Shoulders
+  line(ctx,joints.lSh,joints.rSh);
+  // Head
+  ctx.shadowColor=headColor;ctx.shadowBlur=14;
+  ctx.fillStyle=headColor;ctx.beginPath();
+  ctx.arc(joints.head.x,joints.head.y,18,0,Math.PI*2);ctx.fill();
+  // Joints dots
+  ctx.shadowBlur=0;ctx.fillStyle='#fff';
+  [joints.lSh,joints.rSh,joints.hip,joints.lKnee,joints.rKnee,joints.lElbow,joints.rElbow].forEach(p=>{
+    ctx.beginPath();ctx.arc(p.x,p.y,5,0,Math.PI*2);ctx.fill();
+  });
+  ctx.restore();
+}
+
+function line(ctx,A,B){ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.stroke()}
+function pt(x,y){return {x,y}}
+
+function drawMountain() {
+  clearYoga();
+  const cx=YW/2, ground=YH-55;
+  const j={
+    head: pt(cx,ground-210),
+    lSh:  pt(cx-30,ground-175), rSh: pt(cx+30,ground-175),
+    lElbow:pt(cx-38,ground-110),rElbow:pt(cx+38,ground-110),
+    lWrist:pt(cx-42,ground-50), rWrist:pt(cx+42,ground-50),
+    hip:  pt(cx,ground-100),
+    lKnee:pt(cx-18,ground-52),  rKnee:pt(cx+18,ground-52),
+    lAnk: pt(cx-20,ground),     rAnk: pt(cx+20,ground),
+  };
+  stickFigure(yogaCtx,j);
+  label('双脚并拢站立',cx,ground+20,'#7ec8e3');
+}
+
+function drawTPose() {
+  clearYoga();
+  const cx=YW/2, ground=YH-55;
+  const j={
+    head:  pt(cx,ground-210),
+    lSh:   pt(cx-30,ground-175), rSh:   pt(cx+30,ground-175),
+    lElbow:pt(cx-110,ground-175),rElbow:pt(cx+110,ground-175),
+    lWrist:pt(cx-180,ground-175),rWrist:pt(cx+180,ground-175),
+    hip:   pt(cx,ground-100),
+    lKnee: pt(cx-18,ground-52),  rKnee: pt(cx+18,ground-52),
+    lAnk:  pt(cx-20,ground),     rAnk:  pt(cx+20,ground),
+  };
+  stickFigure(yogaCtx,j,'#7ec8e3','#a0e0b0','#a0e0b0');
+  // Arrow hints on arms
+  yogaCtx.strokeStyle='rgba(160,224,176,0.5)';yogaCtx.lineWidth=2;
+  yogaCtx.setLineDash([4,4]);
+  yogaCtx.beginPath();yogaCtx.moveTo(cx-30,ground-175);yogaCtx.lineTo(cx-180,ground-175);yogaCtx.stroke();
+  yogaCtx.beginPath();yogaCtx.moveTo(cx+30,ground-175);yogaCtx.lineTo(cx+180,ground-175);yogaCtx.stroke();
+  yogaCtx.setLineDash([]);
+  label('双臂水平展开 呈T形',cx,ground+20,'#a0e0b0');
+}
+
+function drawForwardBend() {
+  clearYoga();
+  const cx=YW/2, ground=YH-55;
+  const j={
+    head:  pt(cx+50,ground-30),
+    lSh:   pt(cx-10,ground-60),  rSh:   pt(cx+10,ground-60),
+    lElbow:pt(cx-20,ground-20),  rElbow:pt(cx+20,ground-20),
+    lWrist:pt(cx-25,ground+10),  rWrist:pt(cx+25,ground+10),
+    hip:   pt(cx,ground-130),
+    lKnee: pt(cx-20,ground-68),  rKnee: pt(cx+20,ground-68),
+    lAnk:  pt(cx-20,ground),     rAnk:  pt(cx+20,ground),
+  };
+  stickFigure(yogaCtx,j,'#7ec8e3','#f0c040','#f0c040');
+  // Curve arrow showing bending direction
+  yogaCtx.strokeStyle='rgba(240,192,64,0.4)';yogaCtx.lineWidth=2;yogaCtx.setLineDash([5,5]);
+  yogaCtx.beginPath();yogaCtx.moveTo(cx,ground-180);yogaCtx.quadraticCurveTo(cx+80,ground-100,cx+50,ground-20);yogaCtx.stroke();
+  yogaCtx.setLineDash([]);
+  label('身体前弯 双手触低',cx,ground+20,'#f0c040');
+}
+
+function drawTriangle() {
+  clearYoga();
+  const cx=YW/2, ground=YH-55;
+  const j={
+    head: pt(cx-10,ground-225),
+    lSh:  pt(cx-50,ground-195), rSh: pt(cx+50,ground-195),
+    lElbow:pt(cx-90,ground-140),rElbow:pt(cx+50,ground-240),
+    lWrist:pt(cx-100,ground-5), rWrist:pt(cx+50,ground-275),
+    hip:  pt(cx,ground-120),
+    lKnee:pt(cx-70,ground-50),  rKnee:pt(cx+70,ground-50),
+    lAnk: pt(cx-100,ground),    rAnk: pt(cx+100,ground),
+  };
+  stickFigure(yogaCtx,j,'#7ec8e3','#7ec8e3');
+  label('侧弯伸展 一臂上举',cx,ground+20,'#7ec8e3');
+}
+
+function drawWarrior1() {
+  clearYoga();
+  const cx=YW/2, ground=YH-55;
+  const j={
+    head: pt(cx,ground-215),
+    lSh:  pt(cx-32,ground-185), rSh: pt(cx+32,ground-185),
+    lElbow:pt(cx-50,ground-230),rElbow:pt(cx+50,ground-230),
+    lWrist:pt(cx-30,ground-265),rWrist:pt(cx+30,ground-265),
+    hip:  pt(cx,ground-110),
+    lKnee:pt(cx-65,ground-55),  rKnee:pt(cx+55,ground-10),
+    lAnk: pt(cx-85,ground),     rAnk: pt(cx+80,ground),
+  };
+  stickFigure(yogaCtx,j,'#7ec8e3','#f5a623','#f5a623');
+  label('前腿弓步 双臂上举',cx,ground+20,'#f5a623');
+}
+
+function drawSideAngle() {
+  clearYoga();
+  const cx=YW/2, ground=YH-55;
+  const j={
+    head: pt(cx-80,ground-170),
+    lSh:  pt(cx-60,ground-145), rSh: pt(cx+40,ground-195),
+    lElbow:pt(cx-20,ground-105),rElbow:pt(cx+70,ground-240),
+    lWrist:pt(cx+10,ground-75), rWrist:pt(cx+90,ground-270),
+    hip:  pt(cx,ground-100),
+    lKnee:pt(cx-60,ground-40),  rKnee:pt(cx+80,ground-50),
+    lAnk: pt(cx-80,ground),     rAnk: pt(cx+100,ground),
+  };
+  stickFigure(yogaCtx,j,'#7ec8e3','#7ec8e3');
+  label('侧弓步 上臂过头延伸',cx,ground+20,'#7ec8e3');
+}
+
+function drawTree() {
+  clearYoga();
+  const cx=YW/2, ground=YH-55;
+  const j={
+    head: pt(cx,ground-215),
+    lSh:  pt(cx-32,ground-185), rSh: pt(cx+32,ground-185),
+    lElbow:pt(cx-50,ground-225),rElbow:pt(cx+50,ground-225),
+    lWrist:pt(cx-25,ground-255),rWrist:pt(cx+25,ground-255),
+    hip:  pt(cx,ground-110),
+    lKnee:pt(cx-50,ground-140), rKnee:pt(cx+18,ground-55),
+    lAnk: pt(cx-10,ground-85),  rAnk: pt(cx+20,ground),
+  };
+  stickFigure(yogaCtx,j,'#7ec8e3','#a0e0b0','#a0e0b0');
+  label('单腿站立 手臂上举',cx,ground+20,'#a0e0b0');
+}
+
+function drawSquat() {
+  clearYoga();
+  const cx=YW/2, ground=YH-55;
+  const j={
+    head:  pt(cx,ground-185),
+    lSh:   pt(cx-32,ground-155), rSh:   pt(cx+32,ground-155),
+    lElbow:pt(cx-80,ground-130), rElbow:pt(cx+80,ground-130),
+    lWrist:pt(cx-110,ground-115),rWrist:pt(cx+110,ground-115),
+    hip:   pt(cx,ground-80),
+    lKnee: pt(cx-55,ground-40),  rKnee: pt(cx+55,ground-40),
+    lAnk:  pt(cx-60,ground),     rAnk:  pt(cx+60,ground),
+  };
+  stickFigure(yogaCtx,j,'#7ec8e3','#f5a623','#f5a623');
+  // Knee angle arc hint
+  yogaCtx.strokeStyle='rgba(245,166,35,0.4)';yogaCtx.lineWidth=2;
+  yogaCtx.beginPath();yogaCtx.arc(j.lKnee.x,j.lKnee.y,24,-Math.PI*0.2,Math.PI*0.6);yogaCtx.stroke();
+  yogaCtx.beginPath();yogaCtx.arc(j.rKnee.x,j.rKnee.y,24,Math.PI*0.4,Math.PI*1.2);yogaCtx.stroke();
+  label('屈膝下蹲 双臂前平举',cx,ground+20,'#f5a623');
+}
+
+function drawHandsBehindHead() {
+  clearYoga();
+  const cx=YW/2, ground=YH-55;
+  const j={
+    head:  pt(cx,ground-210),
+    lSh:   pt(cx-30,ground-175), rSh:   pt(cx+30,ground-175),
+    lElbow:pt(cx-80,ground-220), rElbow:pt(cx+80,ground-220),
+    lWrist:pt(cx-30,ground-230), rWrist:pt(cx+30,ground-230),
+    hip:   pt(cx,ground-100),
+    lKnee: pt(cx-18,ground-52),  rKnee: pt(cx+18,ground-52),
+    lAnk:  pt(cx-20,ground),     rAnk:  pt(cx+20,ground),
+  };
+  stickFigure(yogaCtx,j,'#7ec8e3','#7ec8e3','#7ec8e3');
+  // Elbow spread arrows
+  yogaCtx.strokeStyle='rgba(126,200,227,0.5)';yogaCtx.lineWidth=2;yogaCtx.setLineDash([4,4]);
+  yogaCtx.beginPath();yogaCtx.moveTo(cx-30,ground-175);yogaCtx.lineTo(cx-80,ground-220);yogaCtx.stroke();
+  yogaCtx.beginPath();yogaCtx.moveTo(cx+30,ground-175);yogaCtx.lineTo(cx+80,ground-220);yogaCtx.stroke();
+  yogaCtx.setLineDash([]);
+  label('双手置脑后 肘部向外',cx,ground+20,'#7ec8e3');
+}
+
+function drawOverheadPrayer() {
+  clearYoga();
+  const cx=YW/2, ground=YH-55;
+  const j={
+    head:  pt(cx,ground-210),
+    lSh:   pt(cx-30,ground-175), rSh:   pt(cx+30,ground-175),
+    lElbow:pt(cx-20,ground-225), rElbow:pt(cx+20,ground-225),
+    lWrist:pt(cx-8, ground-260), rWrist:pt(cx+8, ground-260),
+    hip:   pt(cx,ground-100),
+    lKnee: pt(cx-18,ground-52),  rKnee: pt(cx+18,ground-52),
+    lAnk:  pt(cx-20,ground),     rAnk:  pt(cx+20,ground),
+  };
+  stickFigure(yogaCtx,j,'#7ec8e3','#f0c040','#f0c040');
+  // Glow at wrists
+  yogaCtx.save();
+  yogaCtx.shadowColor='#f0c040';yogaCtx.shadowBlur=16;
+  yogaCtx.fillStyle='#f0c040';
+  yogaCtx.beginPath();yogaCtx.arc(cx,ground-260,8,0,Math.PI*2);yogaCtx.fill();
+  yogaCtx.restore();
+  label('双手头顶合拢 双臂伸直',cx,ground+20,'#f0c040');
+}
+
+function label(text,x,y,color='#7ec8e3'){
+  yogaCtx.save();
+  yogaCtx.fillStyle=color;yogaCtx.font='bold 14px Segoe UI, Arial';
+  yogaCtx.textAlign='center';yogaCtx.fillText(text,x,y);
+  yogaCtx.restore();
+}
+
+// ══════════════════════════════════════════════════════
+//  GAME STATE
+// ══════════════════════════════════════════════════════
+
+const MAX_LIVES = 2;
+const HOLD_FRAMES = 25; // frames to confirm pose (≈1s at 30fps)
+const BASE_TOL = 12;    // base tolerance degrees; decreases with difficulty
+
+let gs = {
+  count: 0,         // total cleared poses
+  poseIdx: 0,       // current pose index (0–9)
+  lives: MAX_LIVES,
+  active: false,
+  diffMult: 0,      // increases with count (reduces tolerance)
+  holdCount: 0,     // frames held in valid pose
+  lastPct: 0,
+  feedbackLocked: false,
+};
+
+function getTolerance() {
+  // Decrease tolerance as difficulty increases
+  return Math.max(0, BASE_TOL - gs.diffMult * 1.5);
+}
+
+// ══════════════════════════════════════════════════════
+//  DOM REFS
+// ══════════════════════════════════════════════════════
+
+const videoEl       = document.getElementById('input-video');
+const outCanvas     = document.getElementById('output-canvas');
+const outCtx        = outCanvas.getContext('2d');
+const hudCount      = document.getElementById('hud-count');
+const hudPose       = document.getElementById('hud-pose');
+const lifeHearts    = [document.getElementById('life0'), document.getElementById('life1')];
+const detectBadge   = document.getElementById('detect-badge');
+const poseStateTxt  = document.getElementById('pose-state-txt');
+const matchPctTxt   = document.getElementById('match-pct-txt');
+const matchFill     = document.getElementById('match-bar-fill');
+const jaDisplay     = {
+  lknee: document.getElementById('ja-lknee'),
+  rknee: document.getElementById('ja-rknee'),
+  lhip:  document.getElementById('ja-lhip'),
+  rhip:  document.getElementById('ja-rhip'),
+  lelbow:document.getElementById('ja-lelbow'),
+  relbow:document.getElementById('ja-relbow'),
+  lsh:   document.getElementById('ja-lshoulder'),
+  rsh:   document.getElementById('ja-rshoulder'),
+};
+const poseNameTxt   = document.getElementById('pose-name-txt');
+const poseNameEn    = document.getElementById('pose-name-en');
+const reqItems      = document.getElementById('req-items');
+const hintBox       = document.getElementById('hint-box');
+const toastEl       = document.getElementById('toast');
+const toastIcon     = document.getElementById('toast-icon');
+const toastMsg      = document.getElementById('toast-msg');
+const resultScreen  = document.getElementById('result-screen');
+const resultNum     = document.getElementById('result-num');
+const resultGrade   = document.getElementById('result-grade');
+const resultQuote   = document.getElementById('result-quote');
+const resultDetail  = document.getElementById('result-detail');
+const startScreen   = document.getElementById('start-screen');
+const loadTxt       = document.getElementById('load-txt');
+const startBtn      = document.getElementById('start-btn');
+const restartBtn    = document.getElementById('restart-btn');
+const progDots      = document.getElementById('prog-dots');
+const countdownOverlay = document.getElementById('countdown-overlay');
+const countdownNum  = document.getElementById('countdown-num');
+
+// ── Build progress dots ──
+YOGA_POSES.forEach((_, i) => {
+  const d = document.createElement('div');
+  d.className='prog-dot locked';d.id=`pd${i}`;
+  progDots.appendChild(d);
+});
+
+// ══════════════════════════════════════════════════════
+//  TOAST / FEEDBACK
+// ══════════════════════════════════════════════════════
+
+let toastTimer = null;
+function showToast(type, icon, msg) {
+  toastEl.className='';
+  toastEl.classList.add('t-'+type,'show');
+  toastIcon.textContent=icon;
+  toastMsg.textContent=msg;
+  if(toastTimer) clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>toastEl.classList.remove('show'),1800);
+}
+
+// Audio feedback using Web Audio API
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx;
+function getAudio(){if(!audioCtx) audioCtx=new AudioCtx();return audioCtx;}
+
+function playTone(freq, type='sine', duration=0.18, vol=0.3) {
+  try {
+    const ac=getAudio();
+    const osc=ac.createOscillator();
+    const gain=ac.createGain();
+    osc.connect(gain);gain.connect(ac.destination);
+    osc.type=type;osc.frequency.value=freq;
+    gain.gain.setValueAtTime(vol,ac.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001,ac.currentTime+duration);
+    osc.start();osc.stop(ac.currentTime+duration);
+  } catch(e){}
+}
+
+function sfxSuccess() {
+  playTone(523,  'sine', 0.12);
+  setTimeout(()=>playTone(659,'sine',0.12),120);
+  setTimeout(()=>playTone(784,'sine',0.2),240);
+}
+function sfxFail() {
+  playTone(300,'sawtooth',0.15,0.2);
+  setTimeout(()=>playTone(250,'sawtooth',0.15,0.2),160);
+}
+function sfxSkip() {
+  playTone(440,'triangle',0.1,0.2);
+  setTimeout(()=>playTone(400,'triangle',0.1,0.2),100);
+}
+
+// ══════════════════════════════════════════════════════
+//  HUD / UI UPDATE
+// ══════════════════════════════════════════════════════
+
+function updateHUD() {
+  hudCount.textContent = gs.count;
+  hudPose.textContent  = `# ${gs.poseIdx+1}`;
+  lifeHearts.forEach((h,i)=>h.classList.toggle('dead', i >= gs.lives));
+  // Skip button state
+  const skipBtn = document.getElementById('skip-btn');
+  if(skipBtn && gs.active) {
+    skipBtn.disabled = gs.lives <= 0;
+    skipBtn.title = gs.lives > 0 ? `剩余 ${gs.lives} 次复活（按 S 键也可跳过）` : '复活次数已用尽';
+  }
+  // Progress dots
+  YOGA_POSES.forEach((_,i)=>{
+    const d=document.getElementById(`pd${i}`);
+    if(i<gs.poseIdx) d.className='prog-dot done';
+    else if(i===gs.poseIdx) d.className='prog-dot current';
+    else d.className='prog-dot locked';
+  });
+  // Pose name
+  const pose=YOGA_POSES[gs.poseIdx];
+  poseNameTxt.textContent=pose.name;
+  poseNameEn.textContent=pose.en;
+  hintBox.textContent=pose.hint;
+  // Redraw diagram
+  pose.draw();
+}
+
+function updateRequirements(checks) {
+  reqItems.innerHTML='';
+  checks.forEach(c=>{
+    const chip=document.createElement('div');
+    chip.className='req-chip '+(c.met?'met':'unmet');
+    chip.textContent=(c.met?'✓ ':'✗ ')+c.name+(c.desc?' ('+c.desc+')':'');
+    reqItems.appendChild(chip);
+  });
+}
+
+// ══════════════════════════════════════════════════════
+//  GAME LOGIC
+// ══════════════════════════════════════════════════════
+
+function startGame() {
+  gs = {count:0, poseIdx:0, lives:MAX_LIVES, active:true,
+        diffMult:0, holdCount:0, lastPct:0, feedbackLocked:false};
+  resultScreen.classList.remove('show');
+  document.getElementById('skip-btn').style.display='block';
+  updateHUD();
+}
+
+function poseSuccess() {
+  if(!gs.active||gs.feedbackLocked) return;
+  gs.feedbackLocked=true;
+  gs.count++;
+  gs.diffMult=Math.floor(gs.count/2); // difficulty every 2 clears
+
+  sfxSuccess();
+  showToast('correct','🎉',`完成！${YOGA_POSES[gs.poseIdx].name}`);
+
+  const next=gs.poseIdx+1;
+  if(next>=YOGA_POSES.length){
+    setTimeout(endGame,1200);
+  } else {
+    gs.poseIdx=next;
+    gs.holdCount=0;
+    updateHUD();
+    showCountdown(()=>{ gs.feedbackLocked=false; });
+  }
+}
+
+function poseFail(reason='') {
+  if(!gs.active||gs.feedbackLocked) return;
+  gs.feedbackLocked=true;
+  gs.holdCount=0;
+
+  if(gs.lives>0){
+    gs.lives--;
+    sfxFail();
+    showToast('wrong','💔', reason||'姿态不达标，剩余复活次数 '+gs.lives);
+    updateHUD();
+    if(gs.lives===0){
+      setTimeout(endGame, 1200);
+    } else {
+      setTimeout(()=>{gs.feedbackLocked=false;},1500);
+    }
+  } else {
+    setTimeout(endGame,1000);
+  }
+}
+
+function skipPose() {
+  if(!gs.active||gs.feedbackLocked) return;
+  gs.feedbackLocked=true;
+  gs.lives--;
+  gs.holdCount=0;
+  sfxSkip();
+  showToast('skip','⏭','消耗复活次数，跳过本动作');
+  updateHUD();
+  const next=gs.poseIdx+1;
+  if(next>=YOGA_POSES.length||gs.lives<0){
+    setTimeout(endGame,1200);
+  } else {
+    gs.poseIdx=next;
+    updateHUD();
+    if(gs.lives===0){
+      setTimeout(endGame,1500);
+    } else {
+      showCountdown(()=>{gs.feedbackLocked=false;});
+    }
+  }
+}
+
+function endGame() {
+  gs.active=false;
+  document.getElementById('skip-btn').style.display='none';
+  const n=gs.count;
+  let grade,quote;
+  if(n>=9){grade='S';quote='完美表现！您是真正的瑜伽大师！🌟';}
+  else if(n>=7){grade='A';quote='非常出色！柔韧与专注兼备，继续保持！✨';}
+  else if(n>=5){grade='B';quote='表现良好！多加练习，瑜伽境界会更上一层楼。🌿';}
+  else if(n>=3){grade='C';quote='不错的开始！身体会慢慢记住每一个姿势，加油！💪';}
+  else {grade='D';quote='第一次总是最难的，继续尝试，你一定可以的！🌸';}
+  resultNum.textContent=n;
+  resultGrade.textContent=`评级：${grade}`;
+  resultGrade.className=`grade-${grade.toLowerCase()}`;
+  resultQuote.textContent=quote;
+  resultDetail.textContent=`共完成 ${n}/10 个动作 · 复活次数消耗 ${MAX_LIVES-gs.lives} 次`;
+  resultScreen.classList.add('show');
+}
+
+// ── Countdown overlay ──
+function showCountdown(cb) {
+  countdownOverlay.classList.add('show');
+  let c=3;
+  countdownNum.textContent=c;
+  const iv=setInterval(()=>{
+    c--;
+    if(c<=0){
+      clearInterval(iv);
+      countdownOverlay.classList.remove('show');
+      cb&&cb();
+    } else {
+      countdownNum.textContent=c;
+    }
+  },1000);
+}
+
+// ── Button handlers ──
+startBtn.addEventListener('click',()=>{
+  startScreen.style.display='none';
+  startGame();
+});
+restartBtn.addEventListener('click',()=>{
+  startGame();
+});
+
+// Skip button via keyboard 'S'
+document.addEventListener('keydown',e=>{
+  if(e.key==='s'||e.key==='S') if(gs.active&&gs.lives>0) skipPose();
+});
+
+// ══════════════════════════════════════════════════════
+//  MEDIAPIPE POSE
+// ══════════════════════════════════════════════════════
+
+const pose = new Pose({
+  locateFile: f=>`https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}`,
+});
+
+pose.setOptions({
+  modelComplexity: 1,
+  smoothLandmarks: true,
+  enableSegmentation: false,
+  minDetectionConfidence: 0.55,
+  minTrackingConfidence: 0.5,
+});
+
+// Custom drawing: mirror-safe skeleton on canvas
+// IMPORTANT: Video is CSS-mirrored (scaleX(-1)), so we must ALSO flip the canvas
+// to match. We'll draw in flipped space so left/right are visually correct.
+
+pose.onResults(results=>{
+  const W=videoEl.videoWidth||640;
+  const H=videoEl.videoHeight||480;
+  outCanvas.width=W; outCanvas.height=H;
+
+  outCtx.save();
+  outCtx.clearRect(0,0,W,H);
+
+  // Mirror transform to match CSS-mirrored video
+  outCtx.scale(-1,1);
+  outCtx.translate(-W,0);
+
+  const lm=results.poseLandmarks;
+  if(lm&&lm.length>0){
+    detectBadge.textContent='● 检测中';
+    detectBadge.style.color='var(--green)';
+
+    // Draw skeleton using MediaPipe drawing utils
+    drawConnectors(outCtx, lm, POSE_CONNECTIONS, {color:'rgba(126,200,227,0.65)',lineWidth:3});
+    drawLandmarks(outCtx, lm, {color:'#fff', fillColor:'rgba(126,200,227,0.8)', lineWidth:1, radius:4});
+
+    // Highlight key joints in gold
+    const keyIdx=[LM.L_SHOULDER,LM.R_SHOULDER,LM.L_HIP,LM.R_HIP,
+                  LM.L_KNEE,LM.R_KNEE,LM.L_ELBOW,LM.R_ELBOW,LM.L_ANKLE,LM.R_ANKLE];
+    keyIdx.forEach(i=>{
+      const p=lm[i];
+      if((p.visibility||0)<0.4) return;
+      outCtx.beginPath();
+      outCtx.arc(p.x*W, p.y*H, 7, 0, Math.PI*2);
+      outCtx.fillStyle='#f0c040';outCtx.fill();
+    });
+
+    // Labels — rendered BEFORE restore so they appear in mirrored space
+    // (they'll read backwards but positions match body)
+    // We draw them after restore for readability (see below)
+
+    outCtx.restore();
+
+    // Draw text labels in normal (non-mirrored) space
+    // Left/Right labels mapped correctly: 
+    // MediaPipe landmark L_SHOULDER (idx 11) = person's LEFT shoulder.
+    // In the MIRRORED video display, the person's LEFT appears on screen RIGHT.
+    // So we display "L" on the screen's right side.
+    outCtx.save();
+    const labelPairs = [
+      [LM.L_SHOULDER,'L肩'],[LM.R_SHOULDER,'R肩'],
+      [LM.L_HIP,'L髋'],[LM.R_HIP,'R髋'],
+      [LM.L_KNEE,'L膝'],[LM.R_KNEE,'R膝'],
+    ];
+    outCtx.font='bold 11px Arial';outCtx.textAlign='center';
+    labelPairs.forEach(([idx,txt])=>{
+      const p=lm[idx];if((p.visibility||0)<0.5) return;
+      // Mirror X for display
+      const sx=(1-p.x)*W; const sy=p.y*H;
+      outCtx.fillStyle='rgba(0,0,0,0.6)';
+      outCtx.fillRect(sx-16,sy-22,32,15);
+      outCtx.fillStyle='#f0c040';
+      outCtx.fillText(txt,sx,sy-11);
+    });
+    outCtx.restore();
+
+    // Build joints and process
+    const j=buildJoints(lm);
+
+    // Update joint angle display
+    jaDisplay.lknee.textContent  = Math.round(j.lKnee)+'°';
+    jaDisplay.rknee.textContent  = Math.round(j.rKnee)+'°';
+    jaDisplay.lhip.textContent   = Math.round(j.lHip)+'°';
+    jaDisplay.rhip.textContent   = Math.round(j.rHip)+'°';
+    jaDisplay.lelbow.textContent = Math.round(j.lElbow)+'°';
+    jaDisplay.relbow.textContent = Math.round(j.rElbow)+'°';
+    jaDisplay.lsh.textContent    = Math.round(j.lShoulder)+'°';
+    jaDisplay.rsh.textContent    = Math.round(j.rShoulder)+'°';
+
+    if(gs.active && !gs.feedbackLocked) {
+      processPose(j);
+    }
+  } else {
+    outCtx.restore();
+    detectBadge.textContent='◌ 未检测到';
+    detectBadge.style.color='var(--red)';
+    poseStateTxt.textContent='⚠️ 未检测到人体，请站在摄像头前';
+    matchFill.style.width='0%';
+    matchPctTxt.textContent='匹配度 —';
+    if(gs.active) gs.holdCount=0;
+  }
+});
+
+// ── Pose processor ──
+function processPose(j) {
+  const currentPose = YOGA_POSES[gs.poseIdx];
+  const tol = getTolerance();
+  const {met, checks, score} = currentPose.detect(j, tol);
+
+  const pct = Math.round(score*100);
+  gs.lastPct = pct;
+  matchFill.style.width = pct+'%';
+  matchPctTxt.textContent = `匹配度 ${pct}%`;
+  updateRequirements(checks);
+
+  if(met) {
+    gs.holdCount++;
+    const holdPct = Math.round((gs.holdCount/HOLD_FRAMES)*100);
+    matchFill.style.background = `linear-gradient(90deg,var(--green),#a0e0b0)`;
+    poseStateTxt.textContent = `✅ 保持姿势... ${holdPct}%`;
+    if(gs.holdCount>=HOLD_FRAMES) {
+      gs.holdCount=0;
+      poseSuccess();
+    }
+  } else {
+    gs.holdCount = Math.max(0, gs.holdCount-1);
+    matchFill.style.background = `linear-gradient(90deg,var(--cyan2),var(--gold))`;
+    const unmet = checks.filter(c=>!c.met).map(c=>c.name);
+    poseStateTxt.textContent = unmet.length>0
+      ? `⚠️ 调整：${unmet.slice(0,2).join('、')}`
+      : '继续保持...';
+  }
+}
+
+// ══════════════════════════════════════════════════════
+//  CAMERA START
+// ══════════════════════════════════════════════════════
+
+const camera = new Camera(videoEl, {
+  onFrame: async()=>{ await pose.send({image:videoEl}); },
+  width:640, height:480,
+});
+
+camera.start().then(()=>{
+  loadTxt.textContent='摄像头就绪，点击开始挑战！';
+  startBtn.disabled=false;
+  // Draw initial diagram
+  YOGA_POSES[0].draw();
+}).catch(err=>{
+  loadTxt.textContent='无法获取摄像头：'+err.message;
+});
+
+// Initial diagram
+YOGA_POSES[0].draw();
+</script>
+</body>
+</html>
